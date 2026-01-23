@@ -1,7 +1,7 @@
 const fastify = require('fastify')({ logger: true })
+const pool = require('./db')
 
-const urlStore = new Map()
-let idCounter = 1
+
 const BASE62 = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 
 function encodeBase62(num) {
@@ -13,32 +13,57 @@ function encodeBase62(num) {
   return result || "a"
 }
 
+// Health
+fastify.get('/health', async () => {
+  return { status: 'OK' }
+})
+
 // Create short URL
 fastify.post('/api/urls', async (request, reply) => {
-  const { longUrl } = request.body
+  try {
+    const { longUrl } = request.body
 
-  if (!longUrl) {
-    return reply.code(400).send({ error: "longUrl is required" })
+    if (!longUrl) {
+      return reply.code(400).send({ error: 'longUrl is required' })
+    }
+
+    const insertResult = await pool.query(
+      'INSERT INTO urls (long_url) VALUES ($1) RETURNING id',
+      [longUrl]
+    )
+
+    const id = insertResult.rows[0].id
+    const code = encodeBase62(id)
+
+    await pool.query(
+      'UPDATE urls SET code = $1 WHERE id = $2',
+      [code, id]
+    )
+
+    return reply.code(201).send({
+      shortUrl: `https://url-shortener-api-no8s.onrender.com/${code}`,
+      code
+    })
+  } catch (err) {
+    request.log.error(err)
+    return reply.code(500).send({ error: 'Internal Server Error' })
   }
-
-  const id = idCounter++
-  const code = encodeBase62(id)
-  urlStore.set(code, longUrl)
-
-  return reply.code(201).send({
-    shortUrl: `http://localhost:3000/${code}`,
-    code
-  })
 })
 
 // Redirect
 fastify.get('/:code', async (request, reply) => {
   const { code } = request.params
-  const longUrl = urlStore.get(code)
 
-  if (!longUrl) {
+  const result = await pool.query(
+    'SELECT long_url FROM urls WHERE code = $1',
+    [code]
+  )
+
+  if (result.rowCount === 0) {
     return reply.code(404).send({ error: 'URL not found' })
   }
+
+  const longUrl = result.rows[0].long_url
 
   reply
     .header('Location', longUrl)
@@ -46,15 +71,4 @@ fastify.get('/:code', async (request, reply) => {
     .send()
 })
 
-//start server
-const start = async () => {
-  try {
-    await fastify.listen({ port: process.env.PORT || 3000, host: '0.0.0.0' })
-  } catch (err) {
-    fastify.log.error(err)
-    process.exit(1)
-  }
-}
-
-start()
-
+fastify.listen({ port: 3000, host: '127.0.0.1' })
