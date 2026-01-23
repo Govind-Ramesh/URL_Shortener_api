@@ -71,4 +71,6 @@ fastify.get('/:code', async (request, reply) => {
     .send()
 })
 
-fastify.listen({ port: 3000, host: '127.0.0.1' })
+const PORT = process.env.PORT || 3000
+
+fastify.listen({ port: PORT, host: '0.0.0.0' })
