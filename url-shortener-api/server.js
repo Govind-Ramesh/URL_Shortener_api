@@ -1,4 +1,4 @@
-const fastify = require('fastify')({ logger: true })
+const fastify = require('fastify')({ logger: true, trustProxy: true })
 const pool = require('./db')
 
 
@@ -27,6 +27,21 @@ fastify.post('/api/urls', async (request, reply) => {
       return reply.code(400).send({ error: 'longUrl is required' })
     }
 
+    // Check if long URL already exists
+    const existing = await pool.query(
+      'SELECT code FROM urls WHERE long_url = $1 AND code IS NOT NULL',
+      [longUrl]
+    )
+
+    if (existing.rowCount > 0) {
+      const code = existing.rows[0].code
+      return reply.send({
+        shortUrl: `${request.protocol}://${request.hostname}/${code}`,
+        code,
+        existing: true
+      })
+    }
+
     const insertResult = await pool.query(
       'INSERT INTO urls (long_url) VALUES ($1) RETURNING id',
       [longUrl]
@@ -41,8 +56,9 @@ fastify.post('/api/urls', async (request, reply) => {
     )
 
     return reply.code(201).send({
-      shortUrl: `https://url-shortener-api-no8s.onrender.com/${code}`,
-      code
+      shortUrl: `${request.protocol}://${request.hostname}/${code}`,
+      code,
+      existing: false
     })
   } catch (err) {
     request.log.error(err)
