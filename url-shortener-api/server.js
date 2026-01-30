@@ -12,6 +12,10 @@ function encodeBase62(num) {
   }
   return result || "a"
 }
+// Enable CORS
+fastify.register(require('@fastify/cors'), {
+  origin: '*'
+})
 
 // Health
 fastify.get('/health', async () => {
@@ -19,13 +23,30 @@ fastify.get('/health', async () => {
 })
 
 // Create short URL
-fastify.post('/api/urls', async (request, reply) => {
+fastify.post('/api/urls',  {
+  schema: {
+    body: {
+      type: 'object',
+      required: ['longUrl'],
+      properties: {
+        longUrl: {
+          type: 'string',
+          format: 'uri'
+        }
+      }
+    }
+  }
+},async (request, reply) => {
   try {
     const { longUrl } = request.body
 
     if (!longUrl) {
       return reply.code(400).send({ error: 'longUrl is required' })
     }
+
+    if (!isValidHttpUrl(longUrl)) {
+    return reply.code(400).send({ error: 'Invalid URL. Only http/https allowed.' })
+  }
 
     // Check if long URL already exists
     const existing = await pool.query(
@@ -86,6 +107,15 @@ fastify.get('/:code', async (request, reply) => {
     .code(302)
     .send()
 })
+
+function isValidHttpUrl(url) {
+  try {
+    const parsed = new URL(url)
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+  } catch {
+    return false
+  }
+}
 
 const PORT = process.env.PORT || 3000
 
